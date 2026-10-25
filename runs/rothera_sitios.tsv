@@ -1,0 +1,12 @@
+run	sitio	tipo	rol	distancia_STP
+SRR30674301	STP	biofilm	control_positivo_max	0 (interior planta)
+SRR30674300	Outflow	biofilm	control_positivo	0 (interior tubo descarga)
+SRR30674298	JBSTP	biofilm	proximal	rocas bajo la descarga
+SRR30674297	IT_Biofilm	biofilm	proximal	intermareal cerca STP
+SRR30674295	IT_Sed	sedimento	proximal	intermareal cerca STP
+SRR30674294	15mW	sedimento	gradiente	15 m oeste
+SRR30674293	15mWAnoxic	sedimento	gradiente_anoxico	15 m oeste subsuperficial
+SRR30674296	100mE	biofilm	gradiente	100 m este
+SRR30674292	100mE_Sed	sedimento	gradiente	100 m este
+SRR30674291	Hangar_Cove	sedimento	control_negativo	lejano (buceo)
+SRR30674299	Back_Bay_Lagoon	sedimento	control_negativo_baja_profundidad	lejano (buceo)

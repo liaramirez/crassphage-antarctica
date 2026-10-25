@@ -1,0 +1,11 @@
+run	grupo	familia	rol	isla
+ERR4182673	Ml_KGI	Phocidae	pinnipedo_foca_verdadera	King George
+ERR4182670	Ml_LI	Phocidae	pinnipedo_foca_verdadera	Livingston
+ERR4182669	Ag_KGI	Otariidae	pinnipedo_otarido	King George
+ERR4182668	Ag_LI	Otariidae	pinnipedo_otarido	Livingston
+ERR4183117	Pp_KGI	Spheniscidae	pinguino_papua	King George
+ERR4183116	Pp_LI	Spheniscidae	pinguino_papua	Livingston
+ERR4183125	Ld_KGI	Ave_marina	ave_no_pinguino	King George
+ERR4183124	Ld_LI	Ave_marina	ave_no_pinguino	Livingston
+ERR4183044	Ct_KGI	Ninguna	control_sin_fauna	King George
+ERR4183043	Ct_LI	Ninguna	control_sin_fauna	Livingston
