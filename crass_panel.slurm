@@ -52,7 +52,7 @@ AUTO_ALEN=${AUTO_ALEN:-1}
 MIN_ALEN=${MIN_ALEN:-120}
 MIN_ALEN_PISO=${MIN_ALEN_PISO:-50}
 MIN_FRAC=${MIN_FRAC:-0.40}
-LARGO_SOSPECHOSO=${LARGO_SOSPECHOSO:-320}
+LARGO_SOSPECHOSO=${LARGO_SOSPECHOSO:-180}
 OUT=${OUT:-$HOME/crass_${PROYECTO}}
 PANEL=${PANEL:-$HOME/panel_final.fa}
 FQDIR=${FQDIR:-$HOME/fastq_cache}
@@ -180,7 +180,9 @@ while read -r RUN; do
     if [[ "$LARGO" -gt "$LARGO_SOSPECHOSO" ]]; then
       echo "[!] $RUN: mediana $LARGO pb en modo sr. Eso es tipico de mates"
       echo "[!]   concatenados por fasterq-dump --concatenate-reads. Se usa"
-      echo "[!]   MIN_ALEN=$MIN_ALEN sin escalar; conviene separar los mates antes."
+      echo "[!]   MIN_ALEN=$MIN_ALEN sin escalar. Separa los mates con"
+      echo "[!]   separa_mates.slurm antes de usar el resultado. Si la libreria"
+      echo "[!]   es legitimamente de lecturas largas, ignora este aviso."
     else
       MA=$(awk -v l="$LARGO" -v p="$MIN_ALEN_PISO" 'BEGIN{v=int(0.8*l); if(v<p)v=p; print v}')
     fi
