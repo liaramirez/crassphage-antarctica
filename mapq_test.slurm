@@ -13,7 +13,7 @@
 set -uo pipefail
 
 RUNS=${RUNS:-$HOME/runs.txt}
-PANEL=${PANEL:-$HOME/panel_final.fa}
+PANEL=${PANEL:-$HOME/panel_final_masked.fa}
 FQDIR=${FQDIR:-$HOME/fastq_cache}
 MODO=${MODO:-sr}
 MIN_ID=${MIN_ID:-0.95}

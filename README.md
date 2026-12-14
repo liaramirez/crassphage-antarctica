@@ -1,259 +1,303 @@
+# crassphage-antarctica
+
+Detección del marcador fecal humano crAssphage en metagenomas antárticos por mapeo
+competitivo contra un panel de tres grupos.
+
+Manuscrito en preparación. Objetivo: *Environmental Pollution*.
+
 ---
-layout: post
-title: "README for the SILVA v138.1 reference files"
-author: "PD Schloss"
-date: "February, 22, 2022"
+
+## Qué hace
+
+Dado un conjunto de metagenomas y un panel de referencias, el pipeline asigna cada
+lectura a su mejor blanco entre tres grupos en competencia, y decide presencia o
+ausencia del marcador humano con métricas de distribución de cobertura en vez de solo
+conteo de lecturas.
+
+| Grupo del panel | Contenido | Función |
+|---|---|---|
+| `HUMANO` | *Carjivirus communis* NC_024711.1, 97.065 pb | el marcador |
+| `CRASSVIRALES` | 149 genomas descritos, deduplicados | parientes cercanos |
+| `ANTARTICO` | 62 crAss-like de viromas marinos antárticos | señuelo nativo |
+
+El grupo `ANTARTICO` es el control que responde a la objeción central: si la señal
+viniera de un fago crAss-like nativo del océano Austral y no de contaminación humana,
+esas lecturas se irían a ese grupo.
+
 ---
 
-The good people at [SILVA](http://arb-silva.de) have released a new version of the SILVA v138 database. My understanding is that this is a minor update to correct some taxonomic information. A little bit of tweaking is needed to get their files to be compatible with mothur. This README document describes the process that I used to generate the [mothur-compatible reference files](http://www.mothur.org/wiki/Silva_reference_files).
+## Archivos
 
-Curation of references
-----------------------
+| Archivo | Qué es |
+|---|---|
+| `build_panel.sh` | construye y enmascara el panel de 212 secuencias, en tres pasos verificados |
+| `fetch_antarctic_decoys.py` | recupera los 62 señuelos desde el NIOZ y verifica el checksum |
+| `antartico.sha256` | hash de referencia de los 62 señuelos |
+| `panel_insdc.fa` | las 150 secuencias de INSDC del panel (prototipo + 149 *Crassvirales*) |
+| `dedup_panel.py` | deduplicación del panel por identidad ≥99% |
+| `crass_panel.slurm` | pipeline principal, parametrizado |
+| `presencia_ref.slurm` | presencia/ausencia de cualquier genoma de referencia |
+| `separa_mates.slurm` | separa lecturas que `fasterq-dump --concatenate-reads` dejó pegadas |
+| `spikein.slurm` | límite de detección por simulación de lecturas cortas (ART) |
+| `spikein_ont.slurm` | límite de detección por dilución de lecturas ONT reales |
+| `mapq_test.slurm` | mide la pérdida por filtro de MAPQ sobre el panel deduplicado |
+| `perfiles.sh` | perfiles de cobertura y recuento de MAPQ desde los BAM existentes |
+| `revisa_partidores.sh` | sitios de unión de los ensayos de qPCR vs consenso recuperado |
+| `runs/` | listas de corridas y tablas de sitios por dataset |
 
-### Getting the data in and out of the ARB database
+El panel armado **no** se distribuye aquí: ver *Procedencia de las referencias*.
 
-This README file explains how we generated the silva reference files for use with mothur's `classify.seqs` and `align.seqs` commands. I'll assume that you have a functioning copy of arb installed on your computer. For this README we are using version 6.0. First we need to download the database and decompress it. From the command line we do the following:
+---
 
-    wget -N https://www.arb-silva.de/fileadmin/arb_web_db/release_138_1/ARB_files/SILVA_138.1_SSURef_NR99_12_06_20_opt.arb.gz
-    gunzip SILVA_138.1_SSURef_NR99_05_01_20_opt.arb.gz
-    arb SILVA_138.1_SSURef_NR99_12_06_20_opt.arb
+## Cómo correr
 
-This will launch us into the arb environment with the ''Ref NR 99'' database opened. This database has 510,508 sequences within it that are not more than 99% similar to each other. The release notes for [this database](http://www.arb-silva.de/documentation/release-1381/) as well as the idea behind the [non-redundant database](http://www.arb-silva.de/projects/ssu-ref-nr/) are available from the silva website. Within arb do the following:
-
-1.  Click the search button
-2.  Set the first search field to 'ARB\_color' and set it to 1. Click on the equal sign until it indicates not equal (this removes low quality reads and chimeras)
-3.  Click 'Search'. This yielded 446,881 hits
-4.  Click the "Mark Listed Unmark Rest" button
-5.  Close the "Search and Query" box
-6.  Now click on File-\>export-\>export to external format
-7.  In this box the `Export` option should be set to `marked`, `Filter` to `none`, and `Compression` should be set to `no`.
-8.  In the field for `Choose an output file name make sure the path has you in the correct working directory and enter `silva.full_v138_1.fasta`.
-9.  Select a format: fasta\_mothur.eft. This is a custom formatting file that I have created that includes the sequences accession number and it's taxonomy across the top line. To create one for you will need to create `fasta_mothur.eft` in the `$ARBHOME/lib/export/` folder with the following:
-
-
-	```bash
-	SUFFIX          fasta
-	BEGIN
-	>*(acc).*(name)\t*(align_ident_slv)\t*(tax_slv);
-	*(|export_sequence)
-	```
-
-1.  Save this as silva.full\_v138\_1.fasta
-1.  You can now quit arb.
-
-
-### Screening the sequences
-
-Now we need to screen the sequences for those that span the 27f and 1492r primer region, have 5 or fewer ambiguous base calls, and that are unique. We'll also extract the taxonomic information from the header line. Run the following commands from a bash terminal:
-
-
-	mothur "#screen.seqs(fasta=silva.full_v138_1.fasta, start=1044, end=43116, maxambig=5);
-	        pcr.seqs(start=1044, end=43116, keepdots=T);
-	        degap.seqs();
-	        unique.seqs();"
-
-	#identify the unique sequences without regard to their alignment
-	grep ">" silva.full_v138_1.good.pcr.ng.unique.fasta | cut -f 1 | cut -c 2- > silva.full_v138_1.good.pcr.ng.unique.accnos
-
-	#get the unique sequences without regard to their alignment
-	mothur "#get.seqs(fasta=silva.full_v138_1.good.pcr.fasta, accnos=silva.full_v138_1.good.pcr.ng.unique.accnos)"
-
-	#generate alignment file
-	mv silva.full_v138_1.good.pcr.pick.fasta silva.nr_v138_1.align
-
-	#generate taxonomy file
-	grep '>' silva.nr_v138_1.align | cut -f1,3 | cut -f2 -d'>' > silva.nr_v138.full
-
-
-The mothur commands above do several things. First the `screen.seqs` command removes sequences that are not full length and have more than 5 ambiguous base calls. Note: this will remove a number of Archaea since the ARB RN reference database lets in shorter (\>900 bp) archaeal 16S rRNA gene sequences. Second, `pcr.seqs` converts any base calls that occur before position 1044 and after 43116 to `.` to make them only span the region between the 27f and 1492r priming sites. Finally, it is possible that weird things happen in the alignments and so we unalign the sequences (`degap.seqs`) and identify the unique sequences (`unique.seqs`). We then convert the resulting fasta file into an accnos file so that we can go back into mothur and pull out the unique sequences from the aligned file (`get.seqs`).
-
-### Formatting the taxonomy files
-
-Now we want to make sure the taxonomy file is properly formatted for use with mothur. First we want to grab the SILVA taxa mapping file by running the following in `bash`:
+### 1. Construir el panel
 
 ```bash
-wget https://www.arb-silva.de/fileadmin/silva_databases/release_138_1/Exports/taxonomy/tax_slv_ssu_138.1.txt.gz
-gunzip tax_slv_ssu_138.1.txt.gz
+python3 fetch_antarctic_decoys.py      # descarga y verifica antartico.fa (62 secuencias)
+bash build_panel.sh                    # panel_insdc.fa + antartico.fa -> panel enmascarado
 ```
 
-Thanks to [Eric Collins at the University of Alaska Fairbanks](https://forum.mothur.org/t/18s-rdna-classification-issues/2303/14), we have some nice R code to map all of the taxa names to the six Linnean levels (kingdom, phylum, class, order, family, and genus). We'll run the following code from within R:
+`build_panel.sh` produce tres archivos y comprueba cada paso contra los valores
+publicados; si alguno no calza, se detiene:
 
-	map.in <- read.table("tax_slv_ssu_138.1.txt",header=F,sep="\t",stringsAsFactors=F)
-	map.in <- map.in[,c(1,3)]
-	colnames(map.in) <- c("taxlabel","taxlevel")
-	<!-- map.in <- rbind(map.in, c("Bacteria;RsaHf231;", "phylum")) #wasn't in tax_slv_ssu_138.txt -->
+| Archivo | Qué es |
+|---|---|
+| `panel_final.fa` | crudo, 212 secuencias, 16.691.998 pb |
+| `panel_final_dust.fa` | DUST, enmascarado blando |
+| `panel_final_masked.fa` | **el que usa el pipeline**: 281.859 N |
 
-	#fix Escherichia nonsense
-	<!-- map.in$taxlevel[which(map.in$taxlabel=="Bacteria;Proteobacteria;Gammaproteobacteria;Enterobacteriales;Enterobacteriaceae;Escherichia;")] <- "genus" -->
+DUST marca 281.522 de 16.691.998 pb (1,69 %), de los cuales 1.623 pb caen en el
+prototipo.
 
-	taxlevels <- c("root","domain","major_clade","superkingdom","kingdom","subkingdom","infrakingdom","superphylum","phylum","subphylum","infraphylum","superclass","class","subclass","infraclass","superorder","order","suborder","superfamily","family","subfamily","genus")
-	taxabb <- c("ro","do","mc","pk","ki","bk","ik","pp","ph","bp","ip","pc","cl","bc","ic","po","or","bo","pf","fa","bf","ge")
-	tax.mat <- matrix(data="",nrow=nrow(map.in),ncol=length(taxlevels))
-	tax.mat[,1] <- "root"
-	colnames(tax.mat) <- taxlevels
+> **Usar el panel enmascarado.** Varios scripts traen `PANEL` apuntando a
+> `panel_final.fa` por compatibilidad histórica. Pasar siempre
+> `PANEL=$HOME/panel_final_masked.fa`: los resultados publicados se obtuvieron con el
+> panel enmascarado y los dos paneles **no** dan lo mismo (ver *Efecto del
+> enmascaramiento*).
 
-	outlevels <- c("domain","phylum","class","order","family","genus")
+### 2. Correr el pipeline
 
-	for(i in 1:nrow(map.in)) {
-		taxname <- unlist(strsplit(as.character(map.in[i,1]), split=';'))
-		#print(taxname);
+```bash
+sbatch --export=ALL,PROYECTO=PRJNA1161573,RUNS=$PWD/runs/runs.txt,MODO=ont,MIN_ID=0.90,PANEL=$HOME/panel_final_masked.fa,GUARDAR=1 crass_panel.slurm
+```
 
-		while ( length(taxname) > 0) {
-			#regex to look for exact match
+| Variable | Qué controla | Valor |
+|---|---|---|
+| `PROYECTO` | BioProject, para traer `base_count` de ENA | — |
+| `RUNS` | archivo con un accession por línea | — |
+| `MODO` | preset de minimap2 | `ont` \| `sr` |
+| `MIN_ID` | identidad mínima sobre la región alineada | 0.90 ONT / 0.95 Illumina |
+| `AUTO_ALEN` | deriva `MIN_ALEN` por corrida en modo `sr` | 1 |
+| `MIN_ALEN` | largo alineado mínimo en pb | 120 |
+| `MIN_FRAC` | fracción de la lectura que debe alinear | 0.40 |
+| `PANEL` | fasta del panel | `panel_final_masked.fa` |
+| `GUARDAR` | 1 conserva los fastq en `~/fastq_cache` | 0 |
 
-			tax.exp <- paste(paste(taxname,collapse=";"),";",sep="")
-			tax.match <- match(tax.exp,map.in$taxlabel)
-			tax.mat[i,map.in[tax.match,2]] <- tail(taxname,1)
-			taxname <- head(taxname,-1)
-		}
-	}
+Salida: `resumen.tsv` con `run gb largo min_alen clado humano crassvir antart
+breadth_pct ventanas veredicto`, más los BAM contra el panel y contra el prototipo solo.
 
-	for(i in 1:nrow(tax.mat)) {
-		#this fills in the empty gaps by using the closest higher taxonomic level appended with an abbreviation for the current taxonomic level
-		#if you don't want this behavior, cut it out
-		for(j in 1:ncol(tax.mat)) {
-			if(tax.mat[i,j] < 0) { tax.mat[i,j] <- paste(tmptax,taxabb[j],sep="_")}
-			else { tmptax <- tax.mat[i,j]}
-		}
+---
 
-		#this maps the new name to the input taxonomic levels
-		map.in[i,"taxout"] <- paste(paste(tax.mat[i,outlevels],collapse=";"),";",sep="")
-	}
+## Los filtros, y por qué son así
 
-	# replace spaces with underscores
-	map.in$taxout <- gsub(" ","_",map.in$taxout)
+### Sin filtro de MAPQ
 
-	# bring in the old taxonomic levels from SILVA and remap them using the new levels
-	tax.in <- read.table("silva.nr_v138.full",header=F,stringsAsFactors=F,sep="\t")
-	colnames(tax.in) <- c("taxid","taxlabel")
+MAPQ codifica la unicidad del alineamiento. Un panel con 149 genomas de *Crassvirales*
+estrechamente relacionados asigna MAPQ bajo a lecturas que alinean bien pero de forma
+ambigua **dentro del clado**, que es precisamente la señal que buscamos.
 
-	# Following line corrects the Bacteria;Bacteroidetes;Bacteroidia;Flavobacteriales;Flavobacteriaceae;Polaribacter;Polaribacter; problem
-	<!-- tax.in$taxlabel <- gsub("Polaribacter;Polaribacter;", "Polaribacter;", tax.in$taxlabel) -->
-	tax.in$taxlabel <- gsub(";[[:space:]]+$", ";", tax.in$taxlabel)
+Medido sobre el panel ya deduplicado, con los umbrales de identidad y geometría de aquí:
+filtrar a MAPQ ≥ 20 descarta el **50,9 %** de las lecturas que son miembros genuinos del
+clado, y entre 48,3 % y 55,8 % según la muestra. Convierte verdaderos positivos en falsos
+negativos.
 
-	tax.in$id <- 1:nrow(tax.in)
+La especificidad se impone por competencia contra los grupos señuelo y por la geometría
+del alineamiento, no por unicidad.
 
-	tax.write <- merge(tax.in,map.in,all.x=T,sort=F)
-	tax.write <- tax.write[order(tax.write$id),]
+### Identidad, largo alineado y fracción alineada
 
+La identidad sola no basta, porque se calcula **solo sobre la región alineada**: una
+lectura de 302 pb de la que alinean 36 pb sin desapareamientos da identidad 1.00.
 
-	#we want to see whether everything has 6 taxonomic level (kingdom to genus)
-	getDepth <- function(taxonString){
-		initial <- nchar(taxonString)
-		removed <- nchar(gsub(";", "", taxonString))
-		return(initial-removed)
-	}
+Umbrales derivados de las distribuciones empíricas, no por convención:
 
-	depth <- getDepth(tax.write$taxout)
-	summary(depth) #should all be 6 and there should be no NAs
-	bacteria <- grepl("Bacteria;", tax.write$taxout)
-	archaea <- grepl("Archaea;", tax.write$taxout)
-	eukarya <- grepl("Eukaryota;", tax.write$taxout)
+| | mediana alen | máx alen | fracción alineada |
+|---|---|---|---|
+| señal verdadera (Rothera, STP) | 1.090 pb | 11.803 pb | p10 = 0.60, med 0.90 |
+| artefacto (suelo de *Mirounga leonina*) | 42 pb | 108 pb | med 0.14, p90 = 0.19 |
 
-	tax.write[depth > 6 & bacteria,] #if zero, we're good to go
-	tax.write[depth > 6 & archaea,]  #if zero, we're good to go
-	tax.write[depth > 6 & eukarya,]  #if zero, we're good to go
+Hay una banda vacía entre fracciones alineadas de 0.19 y 0.60; el umbral de 0.40 está
+en su centro. Aplicar ambos criterios elimina **2.961 de 2.961** alineamientos
+artefactuales y conserva **226 de 237** lecturas (95,4 %) en la muestra positiva,
+incluidas las cuatro asignadas al prototipo humano.
 
-	write.table(tax.write[,c("taxid","taxout")], file="silva.full_v138_1.tax",sep="\t",row.names=F,quote=F,col.names=F)
+El artefacto eran lecturas con recorte blando sobre más del 80 % de su longitud,
+apiladas en una ventana de 92 pb de `MN693725.1`, un MAG de virus marino que la consulta
+por organismo arrastró al panel.
 
+> **`MIN_ALEN` se ajusta a cada dataset.** El valor por defecto de 120 pb asume lecturas
+> de ~150 pb o más. Para lecturas de 100 pb ningún alineamiento puede alcanzarlo y el
+> pipeline devolvería cero en todo. Con `AUTO_ALEN=1` y `MODO=sr` se deriva por corrida
+> como `0.8 × mediana`, con piso `MIN_ALEN_PISO`. `MIN_FRAC` sí es relativo y no
+> necesita ajuste.
 
-### Building the SEED references
+> **Mates concatenados.** `fasterq-dump --concatenate-reads` deja los dos mates pegados
+> en una sola secuencia y la mediana queda en el doble del largo real: 202 pb para
+> lecturas de 101, 302 pb para las de 151. El pipeline avisa cuando la mediana supera
+> `LARGO_SOSPECHOSO` (180 pb) y en ese caso usa `MIN_ALEN` sin escalar, porque escalar
+> desde un largo ficticio produce un umbral inflado. Separar los mates con
+> `separa_mates.slurm` antes de confiar en el resultado. En librerías legítimamente
+> largas el aviso es un falso positivo y puede ignorarse.
 
-The first thing to note is that SILVA does not release their SEED; it is private. By screening through the ARB databases we can attempt to recreate it. Our previous publications show that classify.seqs with the recreated SEED does an excellent job of realigning sequences to look like they would if you used SINA and the true SEED. Now we want to try to figure out which sequences are part of the seed. Earlier, when we exported the sequences from ARB, we included the align\_ident\_slv field from the database in our output. Let's generate an accnos file that contains the names of the sequences with 100% to the SEED database and then use mothur to generate SEED fasta and taxonomy files. While we're at it we'll also generate the nr\_138 taxonomy file as well. The following code will be run from within a bash terminal:
+### Amplitud de cobertura y ventanas
 
-	grep ">" silva.nr_v138_1.align | cut -f 1,2 | grep "\t100" | cut -f 1 | cut -c 2- > silva.seed_v138.accnos
-	mothur "#get.seqs(fasta=silva.nr_v138_1.align, taxonomy=silva.full_v138_1.tax, accnos=silva.seed_v138.accnos)"
-	mv silva.nr_v138.pick.align silva.seed_v138_1.align
-	mv silva.full_v138_1.pick.tax silva.seed_v138_1.tax
+Las lecturas asignadas a `HUMANO` + `CRASSVIRALES` se remapean contra el prototipo solo,
+y se miden dos cosas: el porcentaje de las 97.065 posiciones cubiertas a profundidad ≥ 1,
+y en cuántos de 100 tramos iguales hay al menos una base cubierta.
 
-	mothur "#get.seqs(taxonomy=silva.full_v138_1.tax, accnos=silva.full_v138_1.good.pcr.ng.unique.accnos)"
-	mv silva.full_v138_1.pick.tax silva.nr_v138_1.tax
+Distinguen un genoma presente de una homología puntual. El artefacto de la muestra de
+foca daba amplitud 0,13 % en **1** ventana; la señal real de la muestra del STP da
+76,22 % en **87**.
 
+### Lógica del veredicto
 
-### Taxonomic representation
+```
+clado == 0                        -> ausente
+antart >= clado                   -> dominado_por_marino
+breadth >= 20 y ventanas >= 20    -> DETECTADO
+breadth >= 5  y ventanas >= 10    -> traza
+resto                             -> dudoso
+```
 
-Let's look to see how many different taxa we have for each taxonomic level within the `silva.nr_v138_1.tax`, `silva.nr_v138_1.tax`. To do this we'll run the following in R:
+### Límite de detección
 
-	getNumTaxaNames <- function(file, kingdom){
-	  taxonomy <- read.table(file=file, row.names=1)
-	  sub.tax <- as.character(taxonomy[grepl(kingdom, taxonomy[,1]),])
+Estimado por plataforma, porque el criterio de amplitud depende del largo de lectura.
+El umbral se alcanza con 12 lecturas ONT, 100 pares de 150 pb y 160 pares de 101 pb, que
+corresponden a 0,29–0,33 equivalentes de genoma del prototipo. Una sola lectura nunca
+produce una detección. Estas cifras caracterizan la sensibilidad del criterio
+bioinformático y no incluyen pérdidas de extracción ni de preparación de librería.
 
-	  phyla <- as.vector(levels(as.factor(gsub("[^;]*;([^;]*;).*", "\\1", sub.tax))))
-	  phyla <- sum(!grepl(kingdom, phyla))
+---
 
-	  class <- as.vector(levels(as.factor(gsub("[^;]*;[^;]*;([^;]*;).*", "\\1", sub.tax))))
-	  class <- sum(!grepl(kingdom, class))
+## Efecto del enmascaramiento
 
-	  order <- as.vector(levels(as.factor(gsub("[^;]*;[^;]*;[^;]*;([^;]*;).*", "\\1", sub.tax))))
-	  order <- sum(!grepl(kingdom, order))
+Verificado corriendo las 11 muestras de Rothera dos veces, con parámetros idénticos y
+cambiando solo `PANEL`:
 
-	  family <- as.vector(levels(as.factor(gsub("[^;]*;[^;]*;[^;]*;[^;]*;([^;]*;).*", "\\1", sub.tax))))
-	  family <- sum(!grepl(kingdom, family))
+| Corrida | Panel crudo | Panel enmascarado (publicado) |
+|---|---|---|
+| `SRR30674295` | 690 lecturas, 98,34 %, 100 ventanas | **654, 97,95 %, 100** |
+| `SRR30674301` | 225, 76,50 %, 88 | **215, 76,22 %, 87** |
+| `SRR30674292` | 141, 82,50 %, 89 | **133, 81,27 %, 88** |
+| `SRR30674297` | 128, 67,23 %, 81 | **124, 66,29 %, 80** |
+| `SRR30674300` | 134, 57,18 %, 76 | **130, 56,59 %, 78** |
+| `SRR30674298` | 31, 28,60 %, 43 | **31, 28,60 %, 43** |
+| `SRR30674291` | 9 lecturas, `dudoso` | **0, `ausente`** |
 
-	  genus <- as.vector(levels(as.factor(gsub("[^;]*;[^;]*;[^;]*;[^;]*;[^;]*;([^;]*;).*", "\\1", sub.tax))))
-	  genus <- sum(!grepl(kingdom, genus))
+El enmascaramiento no solo quita alineamientos: también cambia la competencia, porque
+una lectura que se pegaba a una región de baja complejidad de una referencia puede
+reasignarse a otra. Por eso hay que usar `panel_final_masked.fa` para reproducir los
+resultados publicados.
 
-	  n.seqs <- length(sub.tax)
-	  return(c(phyla=phyla, class=class, order=order, family=family, genus=genus, n.seqs=n.seqs))
-	}
+---
 
-	kingdoms <- c("Bacteria", "Archaea", "Eukaryota")
-	tax.levels <- c("phyla", "class", "order", "family", "genus", "n.seqs")
+## Deduplicación del panel
 
-	nr.file <- "silva.nr_v138_1.tax"
-	nr.matrix <- matrix(rep(0,18), nrow=3)
-	nr.matrix[1,] <- getNumTaxaNames(nr.file, kingdoms[1])
-	nr.matrix[2,] <- getNumTaxaNames(nr.file, kingdoms[2])
-	nr.matrix[3,] <- getNumTaxaNames(nr.file, kingdoms[3])
-	rownames(nr.matrix) <- kingdoms
-	colnames(nr.matrix) <- tax.levels
-	nr.matrix
-	#          phyla class order family genus n.seqs
-	#Bacteria     87   238   631   1139  3955 128884
-	#Archaea      15    33    57     97   222   2846
-	#Eukaryota    92   243   644    871  2682  14871
+La consulta `"Crassvirales"[Organism] AND "complete genome"[Title]` en NCBI Nucleotide
+devuelve tanto registros RefSeq (`NC_*`) como los registros GenBank de los que derivan
+(`MZ*`, `MT*`, `BK*`). Son el mismo genoma depositado dos veces.
 
+Con `--secondary=no`, eso reparte las lecturas de una variante entre copias idénticas de
+la misma referencia. Verificado: `NC_024711.1`, `BK010471.1` y `NC_067194.1` son 100 %
+idénticas sobre 97.056 pb, o sea el prototipo competía contra dos copias de sí mismo.
 
-	seed.file <- "silva.seed_v138_1.tax"
-	seed.matrix <- matrix(rep(0,18), nrow=3)
-	seed.matrix[1,] <- getNumTaxaNames(seed.file, kingdoms[1])
-	seed.matrix[2,] <- getNumTaxaNames(seed.file, kingdoms[2])
-	seed.matrix[3,] <- getNumTaxaNames(seed.file, kingdoms[3])
-	rownames(seed.matrix) <- kingdoms
-	colnames(seed.matrix) <- tax.levels
-	seed.matrix
-	#          phyla class order family genus n.seqs
-	#Bacteria     51   123   299    523  1182   5736
-	#Archaea       7    17    23     30    44     81
-	#Eukaryota    40    98   272    422   855   1824
+`dedup_panel.py` agrupa por identidad ≥ 99 % sobre ≥ 90 % de la secuencia más corta y
+conserva un representante por grupo, con prioridad `HUMANO` > `ANTARTICO` > `CRASSVIRALES`.
+Los grupos que mezclan prefijos distintos se marcan y **no** se fusionan, porque una
+identidad entre grupos del panel es información biológica y no un duplicado de base de
+datos. El panel baja de 267 a 212 secuencias; las 55 colapsadas son todas del grupo
+`CRASSVIRALES`, que va de 204 a 149 genomas. El prototipo y los 62 señuelos se conservan.
 
-	seed.matrix / nr.matrix
-	#              phyla     class     order    family     genus     n.seqs
-	#Bacteria  0.5862069 0.5168067 0.4738510 0.4591747 0.2988622 0.04450514
-	#Archaea   0.4666667 0.5151515 0.4035088 0.3092784 0.1981982 0.02846100
-	#Eukaryota 0.4347826 0.4032922 0.4223602 0.4845006 0.3187919 0.12265483
+Efecto sobre la muestra del STP de Rothera (`SRR30674301`), panel deduplicado y
+enmascarado:
 
+| | lecturas |
+|---|---|
+| clado total | 215 |
+| asignadas al prototipo (`humano`) | **17** |
+| asignadas a `CRASSVIRALES` | 198 |
+| asignadas a `ANTARTICO` | 0 |
 
-The Archaea take a beating and recall they lost a bunch of sequences in the initial steps since many of the arachaeal sequences in SILVA are between 900 and 1200 nt long. If you are interested in analyzing the Archaea and the Eukaryota, I would suggest duplicating my efforts here but modify the `screen.seqs` and `pcr.seqs` steps to target your region of interest.
+Mapear solo contra el prototipo recuperaría 17 de 215 lecturas del clado: **subestima la
+señal en un factor de 12,6**.
 
-Finally, we want to compress the resulting alignment and this README file into the full length and SEED archives using commands in the bash terminal:
+Ninguna de las 62 secuencias antárticas agrupó con un *Crassvirales* descrito al 99 % de
+identidad.
 
-	tar cvzf silva.nr_v138_1.tgz silva.nr_v138_1.tax silva.nr_v138_1.align README.md
-	tar cvzf silva.seed_v138_1.tgz silva.seed_v138_1.tax silva.seed_v138_1.align README.md
+---
 
+## Procedencia de las referencias
 
-Application
------------
+**Prototipo.** `NC_024711.1`, NCBI Nucleotide.
 
-So... which to use for what application? If you have the RAM, I'd suggest using `silva.nr_v138_1.align` in `align.seqs`. It took about 10 minutes to read in the database file and a minute or so to align a 1000 full-length sequences if you only use a single processor. Here is an example workflow for use within mothur that will get you the V4 region of the 16S rRNA gene:
+**Clado descrito.** Consulta por organismo en NCBI Nucleotide, deduplicada. Las 150
+secuencias de INSDC se distribuyen aquí en `panel_insdc.fa`.
 
-	mothur "#pcr.seqs(fasta=silva.nr_v138_1.align, start=11894, end=25319, keepdots=F);
-	        unique.seqs()"
+**Señuelos antárticos.** Piedade et al. 2024, *Nature Communications* 15:9192,
+doi:10.1038/s41467-024-53317-y. Las lecturas crudas están en ENA bajo `PRJEB71789`, pero
+**los scaffolds virales ensamblados se distribuyen solo por el depósito del NIOZ**
+(doi:10.25850/nioz/7b.b.wg) y no tienen accesión individual en INSDC.
 
-This will get you down to 106,985 unique sequences to then align against. Other tricks to consider would be to use `get.lineage` to pull out the reference sequences that are from the Bacteria, this will probably only reduce the size of the database by ~10%. You could also try using `filter.seqs` with vertical=T; however, that might be problematic if there are insertions in your sequences (can't know *a priori*). It's likely that you can just use the `silva.seed_v138_1.align` reference for aligning. For classifying sequences, I would strongly recommend using the `silva.nr_v138_1.align` and `silva.nr_v138_1.tax` references after running pcr.seqs on `silva.nr_v138_1.align`. I probably wouldn't advise using `unique.seqs` on the output.
+Ese depósito no declara licencia que permita redistribución, de modo que las 62
+secuencias **no** se incluyen aquí. `fetch_antarctic_decoys.py` las recupera de la fuente:
+baja `virome.tar.gz`, selecciona los scaffolds que `virus_table.csv` clasifica con
+`id = CRASS`, los cruza contra `Final_scaffold_10kb.fasta.gz` y verifica el resultado
+contra `antartico.sha256`.
 
+Las 62 secuencias van de 10.471 a 108.409 pb, media 36.703, total 2.275.613 pb. Son
+parciales para la mayoría de las entradas, lo cual es conservador para su función de
+competidores.
 
-Legalese
---------
+### Por qué se verifica un checksum
 
-If you are going to use the files generated in this README, you should be aware that this release is available under [a CC-BY license](https://www.arb-silva.de/silva-license-information).
+Citar la versión del depósito no garantiza que el archivo servido sea idéntico al que se
+usó. Esto no es hipotético: en diciembre de 2026 el identificador de recurso de
+`virome.tar.gz` cambió de `e7bf6aa2-…` a `742fc743-…` **sin que cambiaran la versión
+declarada (4), el DOI ni la fecha de publicación**, dejando la URL anterior en 404. El
+contenido resultó ser el mismo —el checksum coincidió— pero eso solo se supo por haberlo
+verificado.
+
+Como la deduplicación del panel altera la señal medida en un factor de 12,6, un cambio en
+las secuencias usadas como señuelos no sería inocuo. El script, ante un 404, resuelve el
+identificador actual por la API del depósito, acepta `--resource-id` si esa API no
+responde, y con `--allow-changed` permite continuar con una versión distinta advirtiendo
+que los resultados dejan de ser comparables con los del artículo.
+
+---
+
+## Datasets
+
+| BioProject | Qué es | Plataforma | Rol |
+|---|---|---|---|
+| `PRJNA1161573` | Rothera Point, 11 muestras de sedimento y biofilm | ONT | caso |
+| `PRJNA1042642` | amplicones 16S de Rothera | Illumina | contexto |
+| `PRJEB34461` | suelos costeros, King George y Livingston, 10 muestras | Illumina | línea base |
+| `PRJEB71789` | viromas marinos antárticos (lecturas crudas de los señuelos) | Illumina | procedencia del señuelo |
+
+<!-- PENDIENTE: completar con los BioProject de Artigas (Giménez et al. 2024), heces de
+     lobo fino antártico, cloacas de Pygoscelis y los viromas de Victoria Land. -->
+
+Rothera: Clark et al. 2025, *Environmental Microbiome* 20:9,
+doi:10.1186/s40793-025-00671-z.
+Artigas: Giménez et al. 2024, *Antarctic Science* 36:441–448,
+doi:10.1017/S0954102024000300.
+
+---
+
+## Licencia y cita
+
+Código bajo licencia MIT (ver `LICENSE`). Las secuencias de referencia conservan la
+licencia de sus depósitos de origen.
+
+Si usas este pipeline, cita el manuscrito y el depósito de código.

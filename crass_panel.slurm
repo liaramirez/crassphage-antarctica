@@ -39,7 +39,7 @@
 #   FQDIR      directorios de fastq separados por ":" (defecto $HOME/fastq_cache)
 #   GUARDAR    1 para conservar los fastq descargados y reutilizarlos
 #   OUT        directorio de salida   (por defecto $HOME/crass_$PROYECTO)
-#   PANEL      fasta del panel        (por defecto $HOME/panel_final.fa)
+#   PANEL      fasta del panel        (por defecto $HOME/panel_final_masked.fa)
 # ---------------------------------------------------------------------
 
 set -uo pipefail
@@ -54,7 +54,7 @@ MIN_ALEN_PISO=${MIN_ALEN_PISO:-50}
 MIN_FRAC=${MIN_FRAC:-0.40}
 LARGO_SOSPECHOSO=${LARGO_SOSPECHOSO:-180}
 OUT=${OUT:-$HOME/crass_${PROYECTO}}
-PANEL=${PANEL:-$HOME/panel_final.fa}
+PANEL=${PANEL:-$HOME/panel_final_masked.fa}
 FQDIR=${FQDIR:-$HOME/fastq_cache}
 GUARDAR=${GUARDAR:-0}
 

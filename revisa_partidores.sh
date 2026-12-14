@@ -10,7 +10,7 @@
 set -euo pipefail
 
 BAM=${1:?falta el BAM del clado, ej ~/crass_PRJNA1161573/bam/SRR30674301.clado.bam}
-PANEL=${2:-$HOME/panel_crass.fa}
+PANEL=${2:-$HOME/panel_final_masked.fa}
 W=${W:-/tmp/partidores_$$}
 mkdir -p "$W"
 

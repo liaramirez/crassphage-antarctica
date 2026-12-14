@@ -3,3 +3,7 @@ panel_final_dust.fa
 panel_final_masked.fa
 antartico.fa
 nioz_cache/
+
+# logs de SLURM
+*.out
+*.err

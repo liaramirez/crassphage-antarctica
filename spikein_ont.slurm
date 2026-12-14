@@ -23,7 +23,7 @@
 
 set -uo pipefail
 
-PANEL=${PANEL:-$HOME/panel_final.fa}
+PANEL=${PANEL:-$HOME/panel_final_masked.fa}
 PROTO_ID=${PROTO_ID:-"HUMANO|NC_024711.1"}
 DONANTE=${DONANTE:-$HOME/crass_PRJNA1161573_sinfiltro/bam/SRR30674295.clado.bam}
 NIVELES=${NIVELES:-"1 2 3 5 8 12 20 30 50 80"}

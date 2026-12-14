@@ -21,7 +21,7 @@
 
 set -uo pipefail
 
-PANEL=${PANEL:-$HOME/panel_final.fa}
+PANEL=${PANEL:-$HOME/panel_final_masked.fa}
 PROTO_ID=${PROTO_ID:-"HUMANO|NC_024711.1"}
 NIVELES=${NIVELES:-"5 10 20 50 65 80 100 150 200 350 500 1000"}
 SEEDS=${SEEDS:-"11 22 33"}
